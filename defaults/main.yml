@@ -1,3 +1,4 @@
 #SPDX-License-Identifier: MIT-0
 ---
-# defaults file for gitolite
+# roles/gitolite/defaults/main.yml
+gitolite_user: git

@@ -1,3 +1,62 @@
 #SPDX-License-Identifier: MIT-0
 ---
-# tasks file for gitolite
+# roles/gitolite/tasks/main.yml
+
+- name: Linux O/S Family, Distribution and Version
+  ansible.builtin.debug:
+    msg: "Running on {{ ansible_facts['os_family'] }} Linux variant {{ ansible_facts['distribution'] }} Version {{ ansible_facts['distribution_version'] }}"
+
+- name: Warning if not running on tested Linux family
+  ansible.builtin.debug:
+    msg: "Warning: This has not been tested on {{ ansible_facts['os_family'] }} based systems"
+  when: ansible_facts['os_family'] not in ['Debian', 'RedHat', 'Alpine']
+
+# Note: hostname *IS* needed by gitolite.
+- name: Install packages
+  ansible.builtin.package:
+    name:
+      - git
+      - gitolite3
+      - hostname
+    state: present
+  changed_when: false
+  when: ansible_facts['os_family'] in ['Debian', 'RedHat']
+
+- name: Ensure gitolite user group exists, optionally with custom gid
+  ansible.builtin.group:
+    name: "{{ gitolite_group | default(gitolite_user) }}"
+    gid: "{{ gitolite_group_id | default(omit) }}"
+    state: present
+
+- name: Ensure gitolite user exists, optionally with custom uid
+  ansible.builtin.user:
+    name: "{{ gitolite_user }}"
+    group: "{{ gitolite_group | default(gitolite_user) }}"
+    comment: Gitolite User
+    shell: /bin/bash
+    uid: "{{ gitolite_user_id | default(omit) }}"
+    create_home: yes
+    state: present
+
+# Note: The Alpine gitolite package creates a git user by default, so the install must come after adding the user.
+- name: Install packages for Alpine
+  ansible.builtin.shell: |
+    apk update
+    apk add git gitolite openssh-keygen
+  changed_when: false
+  when: ansible_facts['os_family'] == 'Alpine'
+
+- name: Create ssh key for Gitolite user
+  ansible.builtin.command: ssh-keygen -N '' -t ed25519 -f /home/{{ gitolite_user }}/{{ gitolite_admin | default('admin') }}
+  become: true
+  become_user: "{{ gitolite_user }}"
+  args:
+    creates: /home/{{ gitolite_user }}/{{ gitolite_admin | default('admin') }}.pub
+
+- name: Run 'gitolite setup' command to perform initial configuration and install the admin public key
+  ansible.builtin.shell: su -l {{ gitolite_user }} -c 'gitolite setup -pk {{ gitolite_admin | default('admin') }}.pub'
+  #ansible.builtin.shell: gitolite setup -pk {{ gitolite_admin | default('admin') }}.pub
+  #become: true
+  #become_user: "{{ gitolite_user }}"
+  args:
+    creates: /home/{{ gitolite_user }}/.gitolite.rc
